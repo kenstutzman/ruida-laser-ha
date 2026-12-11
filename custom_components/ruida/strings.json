@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ruida laser controller",
+        "description": "Read-only monitoring over UDP port 50200. Home Assistant must be able to receive UDP replies on port 40200.",
+        "data": {
+          "host": "Controller IP address",
+          "name": "Name",
+          "magic": "Swizzle magic (hex, 88 for RDC6442S/G)",
+          "scan_interval": "Poll interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No reply from the controller. Check the IP, that the laser is powered on, and that UDP port 40200 is free on the Home Assistant host.",
+      "invalid_magic": "Magic must be a hex byte such as 88."
+    },
+    "abort": {
+      "already_configured": "This controller is already configured."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": {
+        "name": "State",
+        "state": {
+          "offline": "Offline",
+          "idle": "Idle",
+          "running": "Running",
+          "paused": "Paused",
+          "finished": "Finished",
+          "aborted": "Stopped"
+        }
+      },
+      "progress": { "name": "Progress" },
+      "elapsed": { "name": "Elapsed time" },
+      "remaining": { "name": "Time remaining" },
+      "estimated_finish": { "name": "Estimated finish" },
+      "position_x": { "name": "Head X" },
+      "position_y": { "name": "Head Y" },
+      "last_job_time": { "name": "Last job time" },
+      "job_count": { "name": "Jobs completed" },
+      "laser_on_hours": { "name": "Laser-on time" },
+      "status_raw": { "name": "Status bits" }
+    },
+    "binary_sensor": {
+      "running": { "name": "Running" },
+      "online": { "name": "Online" }
+    }
+  }
+}

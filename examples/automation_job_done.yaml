@@ -1,0 +1,23 @@
+# Notify when a laser job finishes or is stopped.
+# Replace notify.ntfy_laser with your own notify entity (e.g. from the ntfy integration),
+# or swap the action for notify.mobile_app_<phone>.
+alias: Laser job done
+triggers:
+  - trigger: event
+    event_type: ruida_job_finished
+    id: finished
+  - trigger: event
+    event_type: ruida_job_aborted
+    id: aborted
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.ntfy_laser
+    data:
+      message: >-
+        {% if trigger.id == 'finished' %}Laser job finished in
+        {{ (trigger.event.data.run_seconds / 60) | round(1) }} min
+        (job #{{ trigger.event.data.job_count }}).
+        {% else %}Laser job stopped after
+        {{ (trigger.event.data.run_seconds / 60) | round(1) }} min.{% endif %}
+mode: queued

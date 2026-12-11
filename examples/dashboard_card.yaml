@@ -1,0 +1,32 @@
+# Add a card -> Manual, paste this. Uses built-in cards only.
+type: vertical-stack
+cards:
+  - type: tile
+    entity: sensor.laser_state
+    name: Laser
+    vertical: false
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: binary_sensor.laser_running
+        state: "on"
+    card:
+      type: gauge
+      entity: sensor.laser_progress
+      name: Job progress
+      min: 0
+      max: 100
+      needle: false
+  - type: entities
+    entities:
+      - entity: sensor.laser_elapsed_time
+      - entity: sensor.laser_time_remaining
+      - entity: sensor.laser_estimated_finish
+        format: time
+      - entity: sensor.laser_last_job_time
+      - type: divider
+      - entity: sensor.laser_head_x
+      - entity: sensor.laser_head_y
+      - type: divider
+      - entity: sensor.laser_jobs_completed
+      - entity: sensor.laser_laser_on_time
