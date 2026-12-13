@@ -18,6 +18,7 @@ Protocol and job logic are ported from
 | `sensor.laser_last_job_time` | last finished job's run time |
 | `sensor.laser_jobs_completed` | controller's lifetime job counter |
 | `sensor.laser_laser_on_time` | lifetime laser-on hours |
+| `sensor.laser_total_steps` | the loaded file's total steps (controller `06 20`, also the job fingerprint); attributes `current_step` (`06 21`), `file_progress` and `no_file_loaded` (`06 20` reads 1,000,000,000 with no file) |
 | `binary_sensor.laser_running`, `binary_sensor.laser_online` | |
 | `sensor.laser_status_bits` | diagnostic, disabled by default |
 

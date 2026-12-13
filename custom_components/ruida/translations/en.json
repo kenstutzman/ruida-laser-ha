@@ -42,6 +42,7 @@
       "last_job_time": { "name": "Last job time" },
       "job_count": { "name": "Jobs completed" },
       "laser_on_hours": { "name": "Laser-on time" },
+      "total_steps": { "name": "Total steps" },
       "status_raw": { "name": "Status bits" }
     },
     "binary_sensor": {

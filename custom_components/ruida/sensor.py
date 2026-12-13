@@ -19,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import RuidaConfigEntry
 from .entity import RuidaEntity
-from .monitor import OFFLINE, PHASES, RuidaState
+from .monitor import FILE_TOTAL_UNKNOWN, OFFLINE, PHASES, RuidaState
 
 
 def _ts(t: float | None) -> datetime | None:
@@ -110,6 +110,11 @@ SENSORS: tuple[RuidaSensorDescription, ...] = (
         keep_when_offline=True,
     ),
     RuidaSensorDescription(
+        key="total_steps",
+        icon="mdi:stairs",
+        value_fn=lambda s: s.job_length,
+    ),
+    RuidaSensorDescription(
         key="status_raw",
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
@@ -145,7 +150,16 @@ class RuidaSensor(RuidaEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         s = self.coordinator.data
-        if s is None or self.entity_description.key != "progress":
+        if s is None:
+            return None
+        if self.entity_description.key == "total_steps":
+            fp = s.file_progress
+            return {
+                "current_step": s.file_done,  # controller address 06 21
+                "file_progress": round(fp * 100, 1) if fp is not None else None,
+                "no_file_loaded": s.job_length is not None and s.job_length >= FILE_TOTAL_UNKNOWN,
+            }
+        if self.entity_description.key != "progress":
             return None
         return {
             "source": "controller"
