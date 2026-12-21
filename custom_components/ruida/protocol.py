@@ -16,6 +16,12 @@ import socket
 DEV_PORT = 50200
 SRC_PORT = 40200
 
+# A memory read reply is DA 01 <hi> <lo> plus one or two int35 values (9 or 14 bytes).
+# Anything much larger is not a reply we asked for; drop it before decoding.
+MAX_REPLY_LEN = 64
+# Replies are flushed before each request, so only a few can be pending.
+MAX_QUEUED_REPLIES = 16
+
 # Memory addresses (hi, lo)
 STATUS = (0x04, 0x00)            # status bits
 TOTAL_WORK_COUNT = (0x04, 0x03)  # +1 when a job finishes normally
@@ -88,12 +94,31 @@ def parse_reply(data: bytes, hi: int, lo: int, magic: int) -> list[int] | None:
     return [decode_int35(body, k * 5) for k in range(n)]
 
 
+async def resolve(host: str) -> str:
+    """Resolve a host name or IP to an IPv4 address without blocking the loop."""
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, None, family=socket.AF_INET, type=socket.SOCK_DGRAM)
+    if not infos:
+        raise OSError(f"cannot resolve {host}")
+    return infos[0][4][0]
+
+
 class _Proto(asyncio.DatagramProtocol):
-    def __init__(self) -> None:
-        self.queue: asyncio.Queue[bytes] = asyncio.Queue()
+    def __init__(self, peer: tuple[str, int]) -> None:
+        self.peer = peer
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=MAX_QUEUED_REPLIES)
 
     def datagram_received(self, data: bytes, addr) -> None:  # noqa: ANN001
-        self.queue.put_nowait(data)
+        # The socket is connected to the controller, so the kernel already drops
+        # datagrams from other sources. Check again in case the platform does not.
+        if tuple(addr[:2]) != self.peer:
+            return
+        if len(data) > MAX_REPLY_LEN:
+            return
+        try:
+            self.queue.put_nowait(data)
+        except asyncio.QueueFull:
+            pass  # flooded: drop instead of buffering without limit
 
     def error_received(self, exc: Exception) -> None:
         pass
@@ -117,37 +142,50 @@ class RuidaClient:
         self.src_port = src_port
         self._transport: asyncio.DatagramTransport | None = None
         self._proto: _Proto | None = None
+        self._peer: tuple[str, int] | None = None
         self._lock = asyncio.Lock()
 
     async def connect(self) -> None:
         if self._transport is not None:
             return
         loop = asyncio.get_running_loop()
+        peer = (await resolve(self.host), self.dev_port)
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("0.0.0.0", self.src_port))
-        sock.setblocking(False)
-        transport, proto = await loop.create_datagram_endpoint(_Proto, sock=sock)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("0.0.0.0", self.src_port))
+            # Only accept datagrams from the controller's address and port.
+            sock.connect(peer)
+            sock.setblocking(False)
+        except OSError:
+            sock.close()
+            raise
+        transport, proto = await loop.create_datagram_endpoint(
+            lambda: _Proto(peer), sock=sock
+        )
         self._transport = transport  # type: ignore[assignment]
         self._proto = proto
+        self._peer = peer
 
     def close(self) -> None:
         if self._transport is not None:
             self._transport.close()
         self._transport = None
         self._proto = None
+        self._peer = None
 
     async def read(self, addr: tuple[int, int]) -> list[int] | None:
         """Read one memory address; returns its int35 values, or None."""
         await self.connect()
         assert self._transport is not None and self._proto is not None
+        assert self._peer is not None
         hi, lo = addr
         async with self._lock:
             q = self._proto.queue
             while not q.empty():  # drop stale replies
                 q.get_nowait()
             pkt = build_packet(bytes([0xDA, 0x00, hi, lo]), self.magic)
-            self._transport.sendto(pkt, (self.host, self.dev_port))
+            self._transport.sendto(pkt, self._peer)
             loop = asyncio.get_running_loop()
             deadline = loop.time() + self.timeout
             while True:

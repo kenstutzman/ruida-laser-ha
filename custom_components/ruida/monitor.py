@@ -29,6 +29,7 @@ MAX_SANE_MS = 24 * 3600 * 1000       # reject 06 17 filler such as 0xF2390000
 FILE_TOTAL_UNKNOWN = 1_000_000_000   # 06 20 with no file loaded (RDC6442G)
 MISSES_BEFORE_OFFLINE = 3
 COUNTER_REFRESH_S = 10
+MAX_JOB_TIMES = 500                  # learned run times kept; oldest are dropped first
 
 
 @dataclass
@@ -137,6 +138,17 @@ class RuidaMonitor:
             self._was_active = False
             self._first_poll = True  # rejoining later is "mid job" again
 
+    def _learn_job_time(self, fingerprint: str, run_ms: int) -> None:
+        """Store a run time, keeping at most MAX_JOB_TIMES entries.
+
+        Dicts keep insertion order (also through the JSON store), so re-inserting
+        moves the job to the end and the first keys are the least recently run.
+        """
+        self.job_times.pop(fingerprint, None)
+        self.job_times[fingerprint] = run_ms
+        while len(self.job_times) > MAX_JOB_TIMES:
+            del self.job_times[next(iter(self.job_times))]
+
     async def _poll(self) -> None:
         c = self.client
         now = self._clock()
@@ -215,7 +227,7 @@ class RuidaMonitor:
             )
             phase = FINISHED if finished else ABORTED
             if finished and run_ms and run_ms > 0 and s.job_length is not None:
-                self.job_times[str(s.job_length)] = run_ms
+                self._learn_job_time(str(s.job_length), run_ms)
                 self._save()
             s = replace(
                 s,
