@@ -16,6 +16,12 @@ import socket
 DEV_PORT = 50200
 SRC_PORT = 40200
 
+# A memory read reply is DA 01 <hi> <lo> plus one or two int35 values (9 or 14 bytes).
+# Anything much larger is not a reply we asked for; drop it before decoding.
+MAX_REPLY_LEN = 64
+# Replies are flushed before each request, so only a few can be pending.
+MAX_QUEUED_REPLIES = 16
+
 # Memory addresses (hi, lo)
 STATUS = (0x04, 0x00)            # status bits
 TOTAL_WORK_COUNT = (0x04, 0x03)  # +1 when a job finishes normally
@@ -91,14 +97,19 @@ def parse_reply(data: bytes, hi: int, lo: int, magic: int) -> list[int] | None:
 class _Proto(asyncio.DatagramProtocol):
     def __init__(self, peer: tuple[str, int]) -> None:
         self.peer = peer
-        self.queue: asyncio.Queue[bytes] = asyncio.Queue()
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=MAX_QUEUED_REPLIES)
 
     def datagram_received(self, data: bytes, addr) -> None:  # noqa: ANN001
         # The socket is connected to the controller, so the kernel already drops
         # datagrams from other sources. Check again in case the platform does not.
         if tuple(addr[:2]) != self.peer:
             return
-        self.queue.put_nowait(data)
+        if len(data) > MAX_REPLY_LEN:
+            return
+        try:
+            self.queue.put_nowait(data)
+        except asyncio.QueueFull:
+            pass  # flooded: drop instead of buffering without limit
 
     def error_received(self, exc: Exception) -> None:
         pass
