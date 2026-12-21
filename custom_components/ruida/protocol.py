@@ -94,6 +94,15 @@ def parse_reply(data: bytes, hi: int, lo: int, magic: int) -> list[int] | None:
     return [decode_int35(body, k * 5) for k in range(n)]
 
 
+async def resolve(host: str) -> str:
+    """Resolve a host name or IP to an IPv4 address without blocking the loop."""
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, None, family=socket.AF_INET, type=socket.SOCK_DGRAM)
+    if not infos:
+        raise OSError(f"cannot resolve {host}")
+    return infos[0][4][0]
+
+
 class _Proto(asyncio.DatagramProtocol):
     def __init__(self, peer: tuple[str, int]) -> None:
         self.peer = peer
@@ -140,12 +149,7 @@ class RuidaClient:
         if self._transport is not None:
             return
         loop = asyncio.get_running_loop()
-        infos = await loop.getaddrinfo(
-            self.host, self.dev_port, family=socket.AF_INET, type=socket.SOCK_DGRAM
-        )
-        if not infos:
-            raise OSError(f"cannot resolve {self.host}")
-        peer: tuple[str, int] = tuple(infos[0][4][:2])  # type: ignore[assignment]
+        peer = (await resolve(self.host), self.dev_port)
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

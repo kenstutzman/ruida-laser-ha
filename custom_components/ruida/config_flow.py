@@ -16,7 +16,14 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
-from .protocol import STATUS, RuidaClient
+from .protocol import STATUS, RuidaClient, resolve
+
+
+async def _resolve_or_none(host: str) -> str | None:
+    try:
+        return await resolve(host)
+    except OSError:
+        return None
 
 
 async def _probe(host: str, magic: int) -> bool:
@@ -50,6 +57,14 @@ class RuidaConfigFlow(ConfigFlow, domain=DOMAIN):
             except ValueError:
                 errors[CONF_MAGIC] = "invalid_magic"
             else:
+                # All entries share UDP source port 40200. Two entries for the same
+                # controller (e.g. once by IP, once by host name) would steal each
+                # other's replies, so compare resolved addresses, not host strings.
+                ip = await _resolve_or_none(host)
+                if ip is not None:
+                    for entry in self._async_current_entries(include_ignore=False):
+                        if await _resolve_or_none(entry.data[CONF_HOST]) == ip:
+                            return self.async_abort(reason="already_configured")
                 if await _probe(host, magic):
                     return self.async_create_entry(
                         title=user_input[CONF_NAME], data={**user_input, CONF_HOST: host}
